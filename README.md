@@ -6,6 +6,8 @@ Modélisation, prévision et diagnostic de la série multidimensionnelle **XOM (
 
 Modèles : ARIMA/SARIMA, VAR, cointégration/VECM, GARCH (en Python **et** en R), LSTM/GRU et hybride ARIMA+LSTM (en **Python uniquement**). L'évaluation se fait sur un tableau unique de métriques complété d'un test de Diebold-Mariano.
 
+Installation pas à pas pour les membres du groupe : voir [GUIDE_INSTALLATION.md](GUIDE_INSTALLATION.md).
+
 ## Prérequis
 
 - Python **3.11** (les versions de `requirements.txt` sont figées pour 3.11)
