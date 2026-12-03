@@ -58,7 +58,7 @@ Rscript install_packages.R          # installe et affiche les versions
 Ordre d'exécution :
 
 1. `notebooks/main_python.ipynb` : étude complète de bout en bout (données → EDA → modèles → évaluation → extensions).
-2. `notebooks/classical_R.Rmd` : socle classique (section 3) en R, et vérifications R de Diebold-Mariano et du DCC. Il relit les tableaux exportés par le notebook Python : l'exécuter en second.
+2. `notebooks/classical_R.Rmd` : socle classique (section 3) en R, et vérifications R de Diebold-Mariano et du DCC. Il relit les tableaux exportés par le notebook Python : l'exécuter en second. Le même code existe en script R simple, `notebooks/classical_R.R` (sans le texte), exécutable dans RStudio ou par `Rscript notebooks/classical_R.R`.
 
 ```powershell
 jupyter nbconvert --to notebook --execute --inplace notebooks/main_python.ipynb

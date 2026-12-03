@@ -1,16 +1,20 @@
 # Démo R fi RStudio : el code ymchi, les graphes w les résultats
 
-Fichier : `notebooks/classical_R.Rmd`. Fih 28 bloc de code (« chunk »). Kol bloc ynajem yetexecuta wa7dou, w el résultat yetla3 **ta7tou direct** (tableau wala graphe).
+Fichier : **`notebooks/classical_R.R`**, script R 3adi (mouch Rmd). Fih 28 bloc, kol bloc section RStudio `# ---- nom ----` (nafs el noms elli fil tableaux louta).
 
 ## 9bal ma tebda
 
 1. Double-clic 3la `ts-project.Rproj` (lazem, sinon el code ma yel9ach `config.yaml`).
-2. Files → `notebooks` → `classical_R.Rmd`.
-3. **Kifech texecuti bloc :** el triangle le5dher ▶ fou9 3al imin mta3 el bloc, wala `Ctrl+Shift+Enter` w el curseur wost el bloc.
-4. **Lazem temchi bel tartib** : kol bloc yesta3mel el variables mta3 elli 9ablou. Ken t7eb tnaggez l bloc mou3ayen : 7ott el curseur fih w a3mel `Ctrl+Alt+P` (Run All Chunks Above), ba3d ▶.
-5. Ken t7eb el graphes ykbrou : clic 3al icône ⤢ « Show in new window » elli fou9 el graphe.
+2. Files → `notebooks` → `classical_R.R`.
+3. **Kifech texecuti bloc :** 7ott el curseur fil bloc w a3mel **`Ctrl+Alt+T`** (Run current section). El code w el résultat yetla3o fil **Console**, w el graphes fil onglet **Plots**.
+4. **Lazem temchi bel tartib** : kol bloc yesta3mel el variables mta3 elli 9ablou. Ken t7eb tnaggez l bloc mou3ayen : 7ott el curseur 9ablou w a3mel `Ctrl+Alt+B` (Run from beginning to line).
+5. **Tout d'un coup :** `Ctrl+Shift+Enter` (Source with Echo) : el fichier lkol fi 1 dk 15 s, b les résultats. ⚠️ Ma testa3melch el bouton **Source** wa7dou : yexecuti ama ma ywarrich les résultats.
+6. Liste des blocs : bouton **Outline** (fou9 3al imin mta3 l'éditeur). Clic 3la bloc bech temchilou.
+7. Bech tkabber graphe : **Zoom** fil onglet Plots. Les flèches ← → bech traja3 lel graphes elli 9ablou.
 
-Kol bloc ya5ou secondes. Ken `irf-fevd` (bootstrap 500 fois) w `garch` w `dcc` ykounou a9al fi sor3a chwaya. El fichier lkol ykammel fi 1 dk 30 s.
+Kol bloc ya5ou secondes. Ken `irf-fevd` (bootstrap 500 fois), `garch` w `dcc` ykounou a9al fi sor3a chwaya.
+
+En ligne de commande (PowerShell, racine lprojet) : `& "C:\Program Files\R\R-4.6.2\bin\Rscript.exe" notebooks/classical_R.R`. Hna el graphes ymchiw l `Rplots.pdf`.
 
 ---
 
@@ -96,4 +100,4 @@ cmp_out[order(-cmp[["écart relatif"]]), ]
 
 ## Ba3d el démo
 
-Ken 3malt **Knit**, el `classical_R.html` w tableaux `tab30`, `tab43`, `tab48` yetbadlou chwaya. Fil PowerShell : `git checkout -- .` bech traja3 kol chay.
+El script yerja3 yekteb el tableaux `tab30`, `tab43`, `tab48` (b nafs el valeurs). Ken git ywarrihom modifiés, fil PowerShell : `git checkout -- .` bech traja3 kol chay.

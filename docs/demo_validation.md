@@ -49,8 +49,8 @@ py -3.11 run_all.py
 ### 5 bis. Ken lprof y7eb ychouf el code R ymchi fi RStudio
 
 1. Double-clic 3la `ts-project.Rproj` (fil racine). **Lazem t7el men hna** : houwa elli y5alli el code yel9a `config.yaml` w el données.
-2. Fil onglet **Files**, ochel `notebooks/classical_R.Rmd`.
-3. **Run All** (Ctrl+Alt+R) : les blocs yetexecutaw wa7ed wa7ed w el résultat yetla3 ta7t kol bloc. Wala **Knit** : ya3mel el `classical_R.html` fi 1 dk w 30 s.
+2. Fil onglet **Files**, ochel `notebooks/classical_R.R` (script R 3adi).
+3. `Ctrl+Alt+T` : yexecuti el bloc (section) elli fih el curseur, w el résultats yetla3o fil Console w el graphes fil Plots. Wala `Ctrl+Shift+Enter` lel fichier lkol (1 dk 15 s). Tafsil bloc b bloc fi `docs/demo_R.md`.
 4. Ma t7tejch t3awed el Python 9balha : el tableaux elli ya9rahom el R (`tab29`, `tab38`, `tab42`, `tab47`) déjà mawjoudin fil projet.
 
 ### 6. Warrih elli el résultats identiques (reproductibilité)

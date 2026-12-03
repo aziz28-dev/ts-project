@@ -128,10 +128,12 @@ Pour retrouver la version du dépôt : `git checkout -- .`
 
 1. Double-cliquez sur `ts-project.Rproj` (à la racine) : RStudio s'ouvre sur le projet. Passez toujours par ce fichier, car c'est lui qui permet au code de retrouver `config.yaml` et les données, surtout dans une copie sans dossier `.git` (archive .zip).
 2. Si les paquets R ne sont pas encore installés, tapez dans la console : `source("install_packages.R")` (environ 1 minute).
-3. Dans l'onglet **Files**, ouvrez `notebooks/classical_R.Rmd`.
-4. Deux façons de l'exécuter :
-   - **Run All** (Ctrl+Alt+R) : les blocs de code s'exécutent l'un après l'autre et les résultats s'affichent sous chaque bloc ;
-   - **Knit** : produit `notebooks/classical_R.html` (environ 1 min 30 s ; Pandoc est fourni avec RStudio).
+3. Dans l'onglet **Files**, ouvrez le script `notebooks/classical_R.R`. Il est découpé en sections (`# ---- nom ----`, liste dans le bouton **Outline**) :
+   - **Ctrl+Alt+T** exécute la section où se trouve le curseur (dans l'ordre : chaque section utilise les précédentes) ;
+   - **Ctrl+Maj+Entrée** (Source with Echo) exécute tout le script en affichant les résultats (environ 1 min 15 s). Le bouton **Source** seul n'affiche pas les résultats.
+
+   Les résultats s'affichent dans la console et les graphes dans l'onglet **Plots**.
+4. La même analyse existe en version commentée, `notebooks/classical_R.Rmd` (bouton **Knit** : produit `notebooks/classical_R.html`, environ 1 min 30 s).
 
 Le fichier R relit les tableaux produits par le notebook Python (`outputs/tables/`). Ils sont déjà dans le projet : le fichier R s'exécute donc seul. Si vous réexécutez le notebook Python, faites-le **avant** le fichier R.
 
