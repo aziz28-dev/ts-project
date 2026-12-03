@@ -1,52 +1,25 @@
-# =============================================================================
-# Mini-projet Séries Temporelles TEK-UP 2026 : socle classique en R
-# Données, analyse exploratoire, ARIMA, VAR, cointégration, VECM, GARCH,
-# comparaison avec Python, vérification de Diebold-Mariano et du DCC-GARCH.
-#
-# Auteurs : Aziz Bellaaj, Mohamed Yassine Khiari, Ilyes Ouni
-#
-# Exécution dans RStudio :
-#   1. ouvrir le projet par ts-project.Rproj (racine), pour que here() trouve config.yaml ;
-#   2. packages, une seule fois : source("install_packages.R") ;
-#   3. ouvrir ce fichier, puis au choix :
-#      - Ctrl+Alt+T : exécute la section où se trouve le curseur (sections « # ---- nom ---- »,
-#        liste dans le menu Outline), dans l'ordre, car chaque section utilise les précédentes ;
-#      - Ctrl+Entrée : ligne par ligne ;
-#      - Ctrl+Maj+Entrée (Source with Echo) : tout le fichier, résultats affichés.
-#      Les graphes s'affichent dans l'onglet Plots (flèches pour revenir aux précédents).
-# En ligne de commande, depuis la racine : Rscript notebooks/classical_R.R
-#
-# Le script relit les tableaux exportés par le notebook Python (outputs/tables/tab29, tab38,
-# tab42, tab47, tab47c), déjà présents dans le projet.
-# Même contenu que notebooks/classical_R.Rmd (version avec texte, rendue en classical_R.html).
-# =============================================================================
+# Mini-projet Séries Temporelles TEK-UP 2026 : partie classique en R
+# Aziz Bellaaj, Mohamed Yassine Khiari, Ilyes Ouni
+# Ouvrir le projet par ts-project.Rproj avant d'exécuter.
 
-# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-# 0. ENVIRONNEMENT
-# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+## 0. Environnement
 
-# ---- packages --------------------------------------------------------------
+# ---- packages ----
 suppressPackageStartupMessages({
   library(here); library(yaml)
   library(xts); library(zoo); library(quantmod)
   library(forecast); library(tseries); library(urca); library(vars)
   library(lmtest); library(sandwich); library(FinTS); library(rugarch); library(rmgarch)
 })
-# Seed fixée : seule source d'aléa ici, l'initialisation éventuelle de l'optimiseur de rugarch.
 set.seed(42)
-# Chemins relatifs à la racine du projet (repérée par ts-project.Rproj ou le dossier .git) : aucun chemin local en dur.
 cfg <- yaml::read_yaml(here("config.yaml"))
 pk <- c("quantmod", "xts", "forecast", "tseries", "urca", "vars", "sandwich", "FinTS", "rugarch", "rmgarch", "rmarkdown")
 data.frame(package = c("R", pk), version = c(as.character(getRversion()),
                                                vapply(pk, function(p) as.character(packageVersion(p)), "")))
 
-# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-# 1. DONNÉES
-# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+## 1. Données
 
-# 1.1 Lecture du cache et vérification avec quantmod
-
-# ---- donnees ---------------------------------------------------------------
+# ---- donnees ----
 read_cache <- function(ticker) {
   f <- here("data", "raw", paste0(gsub("=", "_", ticker), ".csv"))
   d <- read.csv(f, check.names = FALSE)
@@ -54,12 +27,10 @@ read_cache <- function(ticker) {
 }
 tk <- cfg$data$tickers
 xom <- read_cache(tk$target); xle <- read_cache(tk$sector)
-# Jointure interne : seuls les jours où les deux actifs cotent (comme en Python).
 prices <- merge(xom, xle, join = "inner"); colnames(prices) <- c("XOM", "XLE")
 cat(nrow(prices), "jours de bourse, du", format(start(prices)), "au", format(end(prices)), "\n")
 
-# ---- quantmod --------------------------------------------------------------
-# Vérification indépendante : téléchargement direct via quantmod (le réseau peut manquer, d'où tryCatch).
+# ---- quantmod ----
 end_excl <- format(as.Date(cfg$data$end) + 1)
 check <- tryCatch({
   q <- getSymbols(tk$target, src = "yahoo", from = cfg$data$start, to = end_excl, auto.assign = FALSE)
@@ -70,55 +41,42 @@ check <- tryCatch({
 }, error = function(e) data.frame(`quantmod indisponible` = conditionMessage(e), check.names = FALSE))
 check
 
-# 1.2 Variables dérivées et découpage 90/10
-
-# ---- features --------------------------------------------------------------
+# ---- features ----
 logp <- log(prices)
-ret <- 100 * diff(logp)            # log-rendements en %
+ret <- 100 * diff(logp)
 vol21 <- sqrt(cfg$features$annualization) * rollapply(ret, cfg$features$realized_vol_window, sd, align = "right")
 n <- nrow(prices); n_train <- floor(cfg$split$train_ratio * n)
 train_idx <- index(prices)[1:n_train]
 test_idx <- index(prices)[(n_train + 1):n]
 cat("Train :", n_train, "jours (", format(train_idx[1]), "→", format(tail(train_idx, 1)), ")\n")
 cat("Test  :", n - n_train, "jours (", format(test_idx[1]), "→", format(tail(test_idx, 1)), ")\n")
-# Séries du train utilisées dans toute la suite (comme en Python : identification sur le train seulement).
 L <- logp[train_idx]
 r_xom <- as.numeric(na.omit(ret$XOM[train_idx]))
 r_xle <- as.numeric(na.omit(ret$XLE[train_idx]))
 R <- na.omit(ret[train_idx]); colnames(R) <- c("XOM_ret", "XLE_ret")
 
-# ---- fig-prix --------------------------------------------------------------
+# ---- fig-prix ----
 plot.zoo(prices, main = "Prix ajustés et coupure train/test", xlab = "", col = c("steelblue", "darkorange"))
 
-# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-# 2. ANALYSE EXPLORATOIRE (TRAIN)
-# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+## 2. Analyse exploratoire (train)
 
-# 2.1 Statistiques descriptives
-
-# ---- stats -----------------------------------------------------------------
+# ---- stats ----
 moments <- function(x) {
   m <- mean(x); s <- sd(x); z <- (x - m)
-  # Skewness et kurtosis « population » (mêmes définitions que scipy, valeurs par défaut).
   sk <- mean(z^3) / mean(z^2)^1.5; ku <- mean(z^4) / mean(z^2)^2 - 3
   c(moyenne = m, ecart_type = s, skewness = sk, exces_kurtosis = ku,
     jarque_bera = unname(jarque.bera.test(x)$statistic))
 }
 desc <- rbind(XOM = moments(r_xom), XLE = moments(r_xle)); round(desc, 4)
 
-# 2.2 Autocorrélations
-
-# ---- acf -------------------------------------------------------------------
+# ---- acf ----
 par(mfrow = c(3, 2), mar = c(4, 4, 3, 1))
 acf(as.numeric(L$XOM), lag.max = 40, main = "ACF log-prix XOM"); pacf(as.numeric(L$XOM), lag.max = 40, main = "PACF log-prix XOM")
 acf(r_xom, lag.max = 40, main = "ACF rendements XOM"); pacf(r_xom, lag.max = 40, main = "PACF rendements XOM")
 acf(r_xom^2, lag.max = 40, main = "ACF rendements² XOM"); pacf(r_xom^2, lag.max = 40, main = "PACF rendements² XOM")
-par(mfrow = c(1, 1))   # retour à un graphe par fenêtre
+par(mfrow = c(1, 1))
 
-# 2.3 Décomposition STL et force des composantes
-
-# ---- stl -------------------------------------------------------------------
-# Même réglage que statsmodels : fenêtre saisonnière 7, version robuste.
+# ---- stl ----
 stl_strength <- function(x, period) {
   s <- stl(ts(as.numeric(x), frequency = period), s.window = 7, robust = TRUE)$time.series
   c(F_T = max(0, 1 - var(s[, "remainder"]) / var(s[, "trend"] + s[, "remainder"])),
@@ -127,32 +85,26 @@ stl_strength <- function(x, period) {
 strength <- rbind(`période 5` = stl_strength(L$XOM, 5), `période 252` = stl_strength(L$XOM, 252))
 round(strength, 4)
 
-# ---- fig-stl ---------------------------------------------------------------
+# ---- fig-stl ----
 plot(stl(ts(as.numeric(L$XOM), frequency = 5), s.window = 7, robust = TRUE), main = "STL robuste du log-prix XOM, période 5")
 
-# 2.4 Valeurs aberrantes (IQR glissant sur les 63 jours précédents, k = 3)
-
-# ---- outliers --------------------------------------------------------------
+# ---- outliers ----
 count_outliers <- function(x, w = cfg$features$outlier_window, k = cfg$features$outlier_iqr_k) {
   x <- as.numeric(na.omit(x))
   q1 <- rollapply(x, w, quantile, probs = 0.25, align = "right", fill = NA)
   q3 <- rollapply(x, w, quantile, probs = 0.75, align = "right", fill = NA)
-  q1 <- c(NA, head(q1, -1)); q3 <- c(NA, head(q3, -1))   # décalage d'un jour : seuil calculé sur le passé
+  q1 <- c(NA, head(q1, -1)); q3 <- c(NA, head(q3, -1))
   iqr <- q3 - q1
   sum((x < q1 - k * iqr) | (x > q3 + k * iqr), na.rm = TRUE)
 }
 c(XOM = count_outliers(ret$XOM), XLE = count_outliers(ret$XLE))
 
-# 2.5 Stationnarité : ADF, KPSS, Zivot-Andrews
-
-# ---- stationnarite ---------------------------------------------------------
+# ---- stationnarite ----
 py <- read.csv(here("outputs", "tables", "tab29_reference_python.csv"), check.names = FALSE)
-# La colonne mélange nombres et textes (dates, noms de modèles) : conversion explicite des nombres.
 pyv <- setNames(suppressWarnings(as.numeric(py$valeur_python)), py$clé)
 maxlag <- ceiling(12 * (n_train / 100)^(1 / 4))
 adf <- function(x, type) {
   t <- ur.df(as.numeric(x), type = type, lags = maxlag, selectlags = "AIC")
-  # Nombre de retards retenus = lignes de la régression de test moins constante, niveau retardé et tendance.
   c(stat = unname(t@teststat[1]), retards = nrow(t@testreg$coefficients) - 1 - (type != "none") - (type == "trend"),
     VC5 = unname(t@cval[1, "5pct"]))
 }
@@ -171,7 +123,7 @@ kpss_tab <- rbind(
   `KPSS log-prix, constante (règle urca « long »)` = {t <- ur.kpss(as.numeric(L$XOM), type = "mu", lags = "long"); c(stat = t@teststat, VC5 = t@cval[1, "5pct"], retards = t@lag)})
 round(stat_tab, 4); round(kpss_tab, 4)
 
-# ---- zivot -----------------------------------------------------------------
+# ---- zivot ----
 za <- function(x, model, lag) {
   t <- ur.za(as.numeric(x), model = model, lag = lag)
   c(stat = unname(t@teststat), VC5 = unname(t@cval[2]), rupture = as.numeric(index(x)[t@bpoint]))
@@ -181,13 +133,9 @@ za_tab <- rbind(`rupture de niveau` = za(L$XOM, "intercept", pyv[["za_lags_c"]])
 data.frame(statistique = round(za_tab[, "stat"], 4), `VC 5 %` = za_tab[, "VC5"],
            `date de rupture` = as.Date(za_tab[, "rupture"]), check.names = FALSE)
 
-# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-# 3. MODÉLISATION CLASSIQUE
-# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+## 3. Modélisation classique
 
-# 3.1 ARIMA et SARIMA (forecast)
-
-# ---- arima -----------------------------------------------------------------
+# ---- arima ----
 fit_arma <- function(p, q, mean = FALSE) Arima(r_xom, order = c(p, 0, q), include.mean = mean, method = "ML")
 cands <- list(`ARIMA(0,1,0)` = fit_arma(0, 0), `ARIMA(1,1,0)` = fit_arma(1, 0), `ARIMA(0,1,1)` = fit_arma(0, 1),
               `ARIMA(1,1,1)` = fit_arma(1, 1), `ARIMA(0,1,0) + dérive` = fit_arma(0, 0, TRUE), `ARIMA(3,1,2)` = fit_arma(3, 2))
@@ -195,8 +143,7 @@ arima_tab <- data.frame(`log-vraisemblance` = sapply(cands, logLik), AIC = sappl
                         check.names = FALSE)
 arima_tab[order(arima_tab$AIC), ]
 
-# ---- auto-arima ------------------------------------------------------------
-# Recherche exhaustive, sans approximation, d = 0 sur les rendements (d = 1 sur le log-prix, établi en §2).
+# ---- auto-arima ----
 auto <- lapply(c(aic = "aic", bic = "bic"), function(ic)
   auto.arima(r_xom, d = 0, D = 0, max.p = 5, max.q = 5, max.order = 5, seasonal = FALSE,
              stepwise = FALSE, approximation = FALSE, ic = ic, allowmean = TRUE, allowdrift = FALSE))
@@ -204,12 +151,11 @@ auto_lab <- sapply(auto, function(m) { o <- arimaorder(m); sprintf("ARIMA(%d,1,%
 auto_lab
 sapply(auto, function(m) c(AIC = m$aic, BIC = m$bic, constante = "intercept" %in% names(coef(m))))
 
-# ---- sarima ----------------------------------------------------------------
+# ---- sarima ----
 sar <- Arima(r_xom, order = c(0, 0, 0), seasonal = list(order = c(1, 0, 0), period = 5), include.mean = FALSE, method = "ML")
 c(`coefficient SAR(1)[5]` = unname(coef(sar)["sar1"]), `ΔAIC vs (0,1,0)` = AIC(sar) - AIC(cands$`ARIMA(0,1,0)`))
 
-# ---- diagnostics-arima -----------------------------------------------------
-# Diagnostic complet de la marche aléatoire : Ljung-Box (ddl corrigés de p + q = 0), Jarque-Bera, ARCH-LM.
+# ---- diagnostics-arima ----
 e_rw <- residuals(cands$`ARIMA(0,1,0)`)
 rw_diag <- c(`Ljung-Box Q(10)` = unname(Box.test(e_rw, lag = 10, type = "Ljung-Box", fitdf = 0)$statistic),
              `Jarque-Bera` = unname(jarque.bera.test(e_rw)$statistic),
@@ -217,24 +163,19 @@ rw_diag <- c(`Ljung-Box Q(10)` = unname(Box.test(e_rw, lag = 10, type = "Ljung-B
 round(rw_diag, 3)
 checkresiduals(cands$`ARIMA(0,1,0)`, test = FALSE)
 
-# 3.2 VAR, causalité de Granger, cointégration (vars, urca)
-
-# ---- var -------------------------------------------------------------------
+# ---- var ----
 sel <- VARselect(R, lag.max = 10, type = "const")$selection; sel
 v1 <- VAR(R, p = 1, type = "const")
 A1 <- Acoef(v1)[[1]]; round(A1, 4)
 c(`stable (module max)` = max(roots(v1)),
   `Portmanteau ajusté h = 10` = unname(serial.test(v1, lags.pt = 10, type = "PT.adjusted")$serial$statistic))
 
-# ---- granger ---------------------------------------------------------------
-# F classique, puis Wald robuste à l'hétéroscédasticité (matrice HC3 de sandwich).
+# ---- granger ----
 g <- function(cause, vc = NULL) causality(v1, cause = cause, vcov. = vc)$Granger$p.value[1, 1]
 c(`XLE → XOM, classique` = g("XLE_ret"), `XLE → XOM, HC3` = g("XLE_ret", vcovHC(v1)),
   `XOM → XLE, classique` = g("XOM_ret"))
 
-# ---- irf-fevd --------------------------------------------------------------
-# IRF orthogonalisées et FEVD : dans vars, l'ordre de Cholesky est l'ordre des colonnes.
-# On place XLE en premier (choc sectoriel → XOM le jour même), puis on inverse pour la robustesse.
+# ---- irf-fevd ----
 v_xle_first <- VAR(R[, c("XLE_ret", "XOM_ret")], p = 1, type = "const")
 v_xom_first <- VAR(R[, c("XOM_ret", "XLE_ret")], p = 1, type = "const")
 irf_r <- irf(v_xle_first, impulse = "XLE_ret", response = "XOM_ret", n.ahead = 10, ortho = TRUE,
@@ -245,23 +186,20 @@ fevd_tab <- rbind(`XLE → XOM : part de XLE dans la variance de XOM` = fevd(v_x
 colnames(fevd_tab) <- c("h = 1", "h = 5", "h = 10")
 round(fevd_tab, 4)
 
-# ---- cointegration ---------------------------------------------------------
-# Engle-Granger : régression de long terme puis ADF sans constante sur le résidu (même procédure que statsmodels.coint).
+# ---- cointegration ----
 u <- residuals(lm(as.numeric(L$XOM) ~ as.numeric(L$XLE)))
 eg <- ur.df(u, type = "none", lags = maxlag, selectlags = "AIC")@teststat[1]
 c(`Engle-Granger (stat.)` = eg)
-# Johansen : K = retards en niveaux = retards en différences + 1. urca impose K ≥ 2.
 joh <- function(K, type) {
   t <- ca.jo(coredata(L), ecdet = "none", type = type, K = K, spec = "transitory")
-  unname(t@teststat[length(t@teststat)])          # dernière valeur = H0 : r = 0
+  unname(t@teststat[length(t@teststat)])
 }
 joh_tab <- sapply(c(`k = 1 (K = 2)` = 2, `k = 6 (K = 7)` = 7, `k = 8 (K = 9)` = 9),
                   function(K) c(trace = joh(K, "trace"), lambda_max = joh(K, "eigen")))
 round(joh_tab, 3)
 ca.jo(coredata(L), ecdet = "none", type = "trace", K = 2, spec = "transitory")@cval
 
-# ---- vecm ------------------------------------------------------------------
-# VECM à constante restreinte, r = 1, K = 2 (k = 1) : le plus petit modèle permis par urca.
+# ---- vecm ----
 cj <- ca.jo(coredata(L), ecdet = "const", type = "trace", K = 2, spec = "transitory")
 vecm <- cajorls(cj, r = 1)
 beta <- vecm$beta[, 1]; alpha <- coef(vecm$rlm)["ect1", ]
@@ -269,9 +207,7 @@ speed <- sum(beta[1:2] * alpha)
 round(c(beta_XLE = beta[[2]], constante = beta[[3]], alpha_XOM = alpha[[1]], alpha_XLE = alpha[[2]],
         `β'α` = speed, `demi-vie (jours)` = log(0.5) / log(1 + speed)), 5)
 
-# 3.3 GARCH (rugarch)
-
-# ---- garch -----------------------------------------------------------------
+# ---- garch ----
 spec <- function(model, dist) ugarchspec(variance.model = list(model = model, garchOrder = c(1, 1)),
                                          mean.model = list(armaOrder = c(0, 0), include.mean = FALSE),
                                          distribution.model = dist)
@@ -286,7 +222,7 @@ garch_tab <- t(sapply(fits, function(f) {
 }))
 round(garch_tab, 4)
 
-# ---- garch-diag ------------------------------------------------------------
+# ---- garch-diag ----
 gjr <- fits$gjr11_t
 z <- as.numeric(residuals(gjr, standardize = TRUE)); nu <- coef(gjr)[["shape"]]
 c(`Ljung-Box z (10), p` = Box.test(z, 10, "Ljung-Box")$p.value,
@@ -294,14 +230,12 @@ c(`Ljung-Box z (10), p` = Box.test(z, 10, "Ljung-Box")$p.value,
   `ARCH-LM(5) sur z` = unname(ArchTest(z, lags = 5)$statistic),
   `KS contre la Student, p` = ks.test(z, function(q) pdist("std", q, mu = 0, sigma = 1, shape = nu))$p.value)
 
-# ---- fig-garch -------------------------------------------------------------
-plot(xts(sigma(gjr) * sqrt(252), order.by = index(R)), main = "Volatilité conditionnelle GJR(1,1)-t (% annualisé)", col = "firebrick")
+# ---- fig-garch ----
+print(plot(xts(sigma(gjr) * sqrt(252), order.by = index(R)), main = "Volatilité conditionnelle GJR(1,1)-t (% annualisé)", col = "firebrick"))
 
-# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-# 4. COMPARAISON R / PYTHON
-# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+## 4. Comparaison R / Python
 
-# ---- comparaison -----------------------------------------------------------
+# ---- comparaison ----
 r_vals <- list(
   n_jours = n, n_train = n_train, n_test = n - n_train, debut_test = format(test_idx[1]),
   XOM_moyenne = desc["XOM", "moyenne"], XOM_ecart_type = desc["XOM", "ecart_type"], XOM_skewness = desc["XOM", "skewness"],
@@ -326,7 +260,6 @@ r_vals <- list(
   rw_ljungbox_10 = rw_diag[["Ljung-Box Q(10)"]], rw_jarque_bera = rw_diag[["Jarque-Bera"]], rw_archlm_5 = rw_diag[["ARCH-LM(5)"]],
   sar5_coef = coef(sar)[["sar1"]], sar5_delta_aic = AIC(sar) - AIC(cands$`ARIMA(0,1,0)`),
   var_ordre_AIC = sel[["AIC(n)"]], var_ordre_BIC = sel[["SC(n)"]], var_ordre_HQIC = sel[["HQ(n)"]], var_ordre_FPE = sel[["FPE(n)"]],
-  # Acoef : ligne = équation, colonne = variable retardée (ordre XOM, XLE).
   `var1_XOM_ret_L1.XOM_ret` = A1[1, 1], `var1_XOM_ret_L1.XLE_ret` = A1[1, 2],
   `var1_XLE_ret_L1.XOM_ret` = A1[2, 1], `var1_XLE_ret_L1.XLE_ret` = A1[2, 2],
   var1_portmanteau_10 = unname(serial.test(v1, lags.pt = 10, type = "PT.adjusted")$serial$statistic),
@@ -365,31 +298,22 @@ fmt <- function(v) ifelse(is.na(suppressWarnings(as.numeric(v))), v, formatC(as.
 cmp_out <- data.frame(grandeur = cmp$description, Python = fmt(cmp$valeur_python), R = fmt(cmp$valeur_r),
                       `écart relatif` = ifelse(is.na(cmp$`écart relatif`), "", sprintf("%.2g", cmp$`écart relatif`)),
                       verdict = cmp$verdict, check.names = FALSE)
-# Connexion binaire : sous Windows, une connexion texte convertit "\n" en "\r\n" même avec eol = "\n",
-# ce qui ferait apparaître le fichier comme modifié dans git à chaque rendu.
 con <- file(here("outputs", "tables", "tab30_comparaison_R_python.csv"), open = "wb", encoding = "UTF-8")
 write.csv(cbind(clé = cmp$clé, cmp_out), con, row.names = FALSE, eol = "\n")
 close(con)
 table(cmp$verdict)
 cmp_out
 
-# 4.1 Vérification des écarts
-
-# ---- verification-ecarts ---------------------------------------------------
+# ---- verification-ecarts ----
 verif <- list()
-# (1) ADF : même nombre de retards (18) imposé, sans sélection.
 verif$`ADF log-prix, 18 retards imposés` <- ur.df(as.numeric(L$XOM), "drift", lags = 18)@teststat[1]
-# (2) Engle-Granger : même nombre de retards que statsmodels (19) imposé.
 verif$`Engle-Granger, 19 retards imposés` <- ur.df(u, type = "none", lags = 19)@teststat[1]
-# (3) ARIMA(3,1,2) démarré aux coefficients trouvés par Python (sans reparamétrisation, trop proche de la frontière).
 f312 <- Arima(r_xom, order = c(3, 0, 2), include.mean = FALSE, method = "ML", transform.pars = FALSE,
               init = c(-1.6595, -0.8521, 0.0319, 1.6453, 0.8656))
 verif$`ARIMA(3,1,2), départ Python : log-vraisemblance` <- as.numeric(logLik(f312))
 verif$`ARIMA(3,1,2), départ par défaut de R : log-vraisemblance` <- as.numeric(logLik(cands$`ARIMA(3,1,2)`))
 verif$`ARIMA(5,1,0), choix de auto.arima : AIC` <- AIC(Arima(r_xom, order = c(5, 0, 0), include.mean = FALSE, method = "ML"))
-# (4) VARselect : ordres effectivement testés.
 verif$`VARselect : plus petit ordre testé` <- min(as.numeric(colnames(VARselect(R, lag.max = 10, type = "const")$criteria)))
-# (5) GARCH : vraisemblance de rugarch évaluée aux paramètres exacts de Python.
 sp_fix <- ugarchspec(variance.model = list(model = "sGARCH", garchOrder = c(1, 1)),
                      mean.model = list(armaOrder = c(0, 0), include.mean = FALSE), distribution.model = "std",
                      fixed.pars = list(omega = pyv[["garch11_t_omega"]], alpha1 = pyv[["garch11_t_alpha[1]"]],
@@ -398,13 +322,9 @@ verif$`GARCH(1,1)-t aux paramètres Python, filtre rugarch : log-vraisemblance` 
 verif$`variance initiale de rugarch (moyenne des r²)` <- mean(r_xom^2)
 data.frame(vérification = names(verif), valeur = round(unlist(verif), 4), row.names = NULL)
 
-# 4.2 Explication des écarts
+## 5. Section 6 : vérification du test de Diebold-Mariano
 
-# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-# 5. SECTION 6 : VÉRIFICATION DU TEST DE DIEBOLD-MARIANO
-# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-# ---- diebold-mariano -------------------------------------------------------
+# ---- diebold-mariano ----
 err <- read.csv(here("outputs/tables/tab42_erreurs_test.csv"), check.names = FALSE, encoding = "UTF-8")
 dm_py <- read.csv(here("outputs/tables/tab38_diebold_mariano.csv"), check.names = FALSE, encoding = "UTF-8")
 base <- "Marche aléatoire (baseline)"
@@ -415,9 +335,7 @@ for (m in setdiff(unique(err$modèle), base)) {
     e2 <- err[err$modèle == base & err$h == h, ]
     stopifnot(identical(e1$origine, e2$origine))
     py <- dm_py[dm_py$modèle == m & dm_py$h == h, ]
-    # Prévisions identiques à la baseline (GARCH de moyenne nulle) : le test n'est pas défini.
     if (all(e1$`erreur ($)` == e2$`erreur ($)`)) next
-    # dm.test signale une variance négative par un avertissement, puis refait le test avec h = 1.
     r <- withCallingHandlers(
       forecast::dm.test(e1$`erreur ($)`, e2$`erreur ($)`, h = h, power = 2, alternative = "two.sided"),
       warning = function(w) invokeRestart("muffleWarning"))
@@ -435,18 +353,15 @@ transform(dm_cmp, `DM R` = round(`DM R`, 4), `DM Python` = round(`DM Python`, 4)
           `p R` = signif(`p R`, 4), `p Python` = signif(`p Python`, 4), `écart max` = signif(`écart max`, 2),
           check.names = FALSE)
 
-# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-# 6. SECTION 7.3 : VÉRIFICATION DU DCC-GARCH (RMGARCH)
-# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+## 6. Section 7.3 : vérification du DCC-GARCH (rmgarch)
 
-# ---- dcc -------------------------------------------------------------------
+# ---- dcc ----
 us <- ugarchspec(mean.model = list(armaOrder = c(0, 0), include.mean = FALSE),
                  variance.model = list(model = "gjrGARCH", garchOrder = c(1, 1)), distribution.model = "std")
 dspec <- dccspec(uspec = multispec(replicate(2, us)), dccOrder = c(1, 1), distribution = "mvnorm")
 dfit <- dccfit(dspec, data = R)
 cf <- coef(dfit)
 
-# Étape 2 codée en R : quasi-vraisemblance gaussienne de la corrélation, Q̄ = moyenne des z z'.
 dcc_step2 <- function(z) {
   Qbar <- crossprod(z) / nrow(z)
   nll <- function(p) {
