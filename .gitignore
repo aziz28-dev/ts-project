@@ -6,7 +6,7 @@ __pycache__/
 .ipynb_checkpoints/
 .Rhistory
 .RData
-.Rproj.user/
+.Rproj.user
 
 # Rendus intermédiaires R
 notebooks/*_files/
